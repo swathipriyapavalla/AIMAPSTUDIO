@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser, authError } from "@/lib/auth";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { signedSourceUrl } from "@/lib/storage";
 import { runInteriorDesignWorkflow } from "@/lib/agents/orchestrator";
 
@@ -22,14 +22,14 @@ export async function POST(req: Request) {
     const user = await requireUser();
     const input = requestSchema.parse(await req.json());
     if (!input.sourcePath.startsWith(`${user.id}/source/`)) return NextResponse.json({ error: "Invalid source ownership" }, { status: 403 });
-    const { data: project } = await supabaseAdmin.from("projects").select("id").eq("id", input.projectId).eq("user_id", user.id).maybeSingle();
+    const { data: project } = await getSupabaseAdmin().from("projects").select("id").eq("id", input.projectId).eq("user_id", user.id).maybeSingle();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
     if (input.generationId) {
-      const { data: generation } = await supabaseAdmin.from("generations").select("id").eq("id", input.generationId).eq("user_id", user.id).maybeSingle();
+      const { data: generation } = await getSupabaseAdmin().from("generations").select("id").eq("id", input.generationId).eq("user_id", user.id).maybeSingle();
       if (!generation) return NextResponse.json({ error: "Generation not found" }, { status: 404 });
     }
     const taskCodes = ["room_analyst","design_planner","prompt_engineer","quality_reviewer","design_advisor"];
-    const { data: created, error: createError } = await supabaseAdmin.from("agent_runs").insert({
+    const { data: created, error: createError } = await getSupabaseAdmin().from("agent_runs").insert({
       user_id: user.id, project_id: input.projectId, generation_id: input.generationId || null,
       product_code: "interior_studio", workflow_code: "interior_design_v1", status: "running",
       started_at: new Date().toISOString(), input: { brief: input.brief, roomType: input.roomType, style: input.style || null },
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     if (createError || !created) throw createError || new Error("AGENT_RUN_CREATE_FAILED");
     runId = created.id;
     const tasks = taskCodes.map((agent_code, i) => ({ run_id: runId, user_id: user.id, agent_code, sequence_no: i + 1, status: "queued" }));
-    const { error: taskError } = await supabaseAdmin.from("agent_tasks").insert(tasks);
+    const { error: taskError } = await getSupabaseAdmin().from("agent_tasks").insert(tasks);
     if (taskError) throw taskError;
 
     const imageUrl = await signedSourceUrl(input.sourcePath);
@@ -48,22 +48,22 @@ export async function POST(req: Request) {
         if (status === "running") update.started_at = new Date().toISOString();
         if (status === "succeeded") { update.output = taskOutput; update.completed_at = new Date().toISOString(); }
         if (status === "failed") { update.error_code = errorCode || "AGENT_FAILED"; update.completed_at = new Date().toISOString(); }
-        const { error } = await supabaseAdmin.from("agent_tasks").update(update).eq("run_id", runId).eq("agent_code", agentCode);
+        const { error } = await getSupabaseAdmin().from("agent_tasks").update(update).eq("run_id", runId).eq("agent_code", agentCode);
         if (error) throw error;
       },
     });
     if (input.generationId) {
-      const { error } = await supabaseAdmin.from("generations").update({ prompt: output.prompt.positivePrompt }).eq("id", input.generationId).eq("user_id", user.id);
+      const { error } = await getSupabaseAdmin().from("generations").update({ prompt: output.prompt.positivePrompt }).eq("id", input.generationId).eq("user_id", user.id);
       if (error) throw error;
     }
-    const { error: finishError } = await supabaseAdmin.from("agent_runs").update({ status: "succeeded", output, completed_at: new Date().toISOString() }).eq("id", runId);
+    const { error: finishError } = await getSupabaseAdmin().from("agent_runs").update({ status: "succeeded", output, completed_at: new Date().toISOString() }).eq("id", runId);
     if (finishError) throw finishError;
     await notifyN8n({ event: "agent_run.succeeded", runId, userId: user.id, projectId: input.projectId });
     return NextResponse.json({ id: runId, status: "succeeded", output });
   } catch (error) {
     if (runId) {
-      await supabaseAdmin.from("agent_tasks").update({ status: "skipped", completed_at: new Date().toISOString() }).eq("run_id", runId).eq("status", "queued");
-      await supabaseAdmin.from("agent_runs").update({ status: "failed", error_code: error instanceof Error ? error.message.slice(0, 120) : "AGENT_RUN_FAILED", completed_at: new Date().toISOString() }).eq("id", runId);
+      await getSupabaseAdmin().from("agent_tasks").update({ status: "skipped", completed_at: new Date().toISOString() }).eq("run_id", runId).eq("status", "queued");
+      await getSupabaseAdmin().from("agent_runs").update({ status: "failed", error_code: error instanceof Error ? error.message.slice(0, 120) : "AGENT_RUN_FAILED", completed_at: new Date().toISOString() }).eq("id", runId);
       await notifyN8n({ event: "agent_run.failed", runId });
     }
     if (error instanceof z.ZodError) return NextResponse.json({ error: "Invalid request", details: error.issues }, { status: 400 });

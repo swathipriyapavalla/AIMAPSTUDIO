@@ -1,15 +1,56 @@
 import { NextResponse } from "next/server";
 import { verifyRazorpayWebhook } from "@/lib/razorpay";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+
+type RazorpayEntity = {
+  id?: string;
+  subscription_id?: string;
+  notes?: Record<string, string | undefined>;
+  current_start?: number;
+  current_end?: number;
+  amount?: number;
+  currency?: string;
+  status?: string;
+};
+
+type RazorpayEvent = {
+  id?: string;
+  event?: string;
+  payload?: {
+    subscription?: { entity?: RazorpayEntity };
+    payment?: { entity?: RazorpayEntity };
+  };
+};
 
 export async function POST(req:Request){
  const raw=await req.text();const signature=req.headers.get("x-razorpay-signature")||"";
  try{if(!verifyRazorpayWebhook(raw,signature))return NextResponse.json({error:"Invalid signature"},{status:400});}
  catch{return NextResponse.json({error:"Webhook is not configured"},{status:503});}
- let event:any;try{event=JSON.parse(raw);}catch{return NextResponse.json({error:"Invalid JSON"},{status:400});}
- const eventId=event?.id;const eventType=event?.event;
- if(!eventId||!eventType)return NextResponse.json({error:"Missing event identifiers"},{status:400});
- const {error:recordError}=await supabaseAdmin.from("webhook_events").insert({
+ let event: RazorpayEvent;
+
+try {
+  event = JSON.parse(raw) as RazorpayEvent;
+} catch {
+  return NextResponse.json(
+    { error: "Invalid JSON" },
+    { status: 400 }
+  );
+}
+const eventId = event.id;
+const eventType = event.event;
+
+if (
+  typeof eventId !== "string" ||
+  typeof eventType !== "string" ||
+  !eventId ||
+  !eventType
+) {
+  return NextResponse.json(
+    { error: "Missing event identifiers" },
+    { status: 400 }
+  );
+}
+ const {error:recordError}=await getSupabaseAdmin().from("webhook_events").insert({
   provider:"razorpay",provider_event_id:eventId,event_type:eventType,payload:event
  });
  if(recordError?.code==="23505")return NextResponse.json({received:true,duplicate:true});
@@ -24,12 +65,12 @@ export async function POST(req:Request){
  const activeEvents=["subscription.activated","subscription.charged"];
  const failedEvents=["subscription.halted","subscription.cancelled","subscription.completed"];
  if(subId){
-  const {data:localSub}=await supabaseAdmin.from("subscriptions").select("id,user_id,plan_id").eq("provider_subscription_id",subId).maybeSingle();
+  const {data:localSub}=await getSupabaseAdmin().from("subscriptions").select("id,user_id,plan_id").eq("provider_subscription_id",subId).maybeSingle();
   const status=activeEvents.includes(eventType)?"active":
     eventType==="subscription.pending"?"past_due":
     failedEvents.includes(eventType)?"cancelled":undefined;
   if(status&&localSub){
-   await supabaseAdmin.from("subscriptions").update({
+   await getSupabaseAdmin().from("subscriptions").update({
     status,
     current_period_start:subEntity?.current_start?new Date(subEntity.current_start*1000).toISOString():undefined,
     current_period_end:subEntity?.current_end?new Date(subEntity.current_end*1000).toISOString():undefined
@@ -37,9 +78,9 @@ export async function POST(req:Request){
   }
   const effectiveUser=localSub?.user_id||userId;
   if(activeEvents.includes(eventType)&&effectiveUser&&planCode){
-   const {data:plan}=await supabaseAdmin.from("plans").select("id,monthly_credits").eq("code",planCode).single();
+   const {data:plan}=await getSupabaseAdmin().from("plans").select("id,monthly_credits").eq("code",planCode).single();
    if(plan){
-    await supabaseAdmin.from("credit_transactions").upsert({
+    await getSupabaseAdmin().from("credit_transactions").upsert({
      user_id:effectiveUser,transaction_type:"grant",amount:plan.monthly_credits,
      idempotency_key:`razorpay-credit-${eventId}`,description:`Subscription credit grant: ${planCode}`
     },{onConflict:"idempotency_key",ignoreDuplicates:true});
@@ -47,10 +88,10 @@ export async function POST(req:Request){
   }
  }
  if(paymentEntity?.id){
-  const localSub=subId?await supabaseAdmin.from("subscriptions").select("id,user_id").eq("provider_subscription_id",subId).maybeSingle():null;
+  const localSub=subId?await getSupabaseAdmin().from("subscriptions").select("id,user_id").eq("provider_subscription_id",subId).maybeSingle():null;
   const uid=localSub?.data?.user_id||userId;
   if(uid){
-   await supabaseAdmin.from("payments").upsert({
+   await getSupabaseAdmin().from("payments").upsert({
     user_id:uid,subscription_id:localSub?.data?.id||null,provider:"razorpay",
     provider_payment_id:paymentEntity.id,amount_minor:paymentEntity.amount||0,
     currency:paymentEntity.currency||"INR",status:paymentEntity.status||eventType,
@@ -58,7 +99,7 @@ export async function POST(req:Request){
    },{onConflict:"provider_payment_id",ignoreDuplicates:true});
   }
  }
- await supabaseAdmin.from("webhook_events").update({processed_at:new Date().toISOString()})
+ await getSupabaseAdmin().from("webhook_events").update({processed_at:new Date().toISOString()})
   .eq("provider","razorpay").eq("provider_event_id",eventId);
  return NextResponse.json({received:true});
 }

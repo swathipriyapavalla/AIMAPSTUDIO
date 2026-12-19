@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { roomAnalysisSchema, designPlanSchema, promptSchema, qualitySchema, advisorSchema } from "@/lib/agents/schemas";
-
+import {
+  roomAnalysisSchema,
+  designPlanSchema,
+  promptSchema,
+  qualitySchema,
+  advisorSchema,
+} from "../../src/lib/agents/schemas";
 describe("interior agent output contracts", () => {
   it("accepts a valid room analysis", () => {
     expect(roomAnalysisSchema.safeParse({ roomType:"living_room", visibleElements:["window"], layoutNotes:"Open plan", preservationRules:["Keep windows"], uncertaintyNotes:[] }).success).toBe(true);

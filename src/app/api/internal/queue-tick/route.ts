@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { signedSourceUrl, saveRemoteImage } from "@/lib/storage";
 import { startReplicatePrediction, getReplicatePrediction, buildInteriorPrompt } from "@/lib/ai/replicate";
 import { settleCredit } from "@/lib/credits";
@@ -7,25 +7,25 @@ import { settleCredit } from "@/lib/credits";
 export async function POST(req:Request) {
   const secret=process.env.INTERNAL_JOB_SECRET;
   if(!secret || req.headers.get("x-internal-secret")!==secret) return NextResponse.json({error:"Forbidden"},{status:403});
-  const {data:jobs,error}=await supabaseAdmin.rpc("claim_generation_jobs",{p_limit:5});
+  const {data:jobs,error}=await getSupabaseAdmin().rpc("claim_generation_jobs",{p_limit:5});
   if(error) return NextResponse.json({error:"Could not claim jobs"},{status:500});
   const outcomes=[];
   for(const job of jobs||[]) {
-    const {data:g}=await supabaseAdmin.from("generations").select("*").eq("id",job.generation_id).single();
+    const {data:g}=await getSupabaseAdmin().from("generations").select("*").eq("id",job.generation_id).single();
     if(!g) { outcomes.push({id:job.generation_id,status:"missing"}); continue; }
     try {
       if(!g.provider_job_id) {
-        await supabaseAdmin.from("generations").update({status:"processing"}).eq("id",g.id);
+        await getSupabaseAdmin().from("generations").update({status:"processing"}).eq("id",g.id);
         const imageUrl=await signedSourceUrl(g.source_storage_path);
         const prediction=await startReplicatePrediction({imageUrl,prompt:buildInteriorPrompt(g.room_type,g.design_style,g.prompt||"")});
-        await supabaseAdmin.from("generations").update({provider:"replicate",provider_job_id:prediction.id,status:"processing"}).eq("id",g.id);
-        await supabaseAdmin.from("generation_jobs").update({run_after:new Date(Date.now()+15000).toISOString(),locked_at:null}).eq("id",job.job_id);
+        await getSupabaseAdmin().from("generations").update({provider:"replicate",provider_job_id:prediction.id,status:"processing"}).eq("id",g.id);
+        await getSupabaseAdmin().from("generation_jobs").update({run_after:new Date(Date.now()+15000).toISOString(),locked_at:null}).eq("id",job.job_id);
         outcomes.push({id:g.id,status:"submitted"});
         continue;
       }
       const prediction=await getReplicatePrediction(g.provider_job_id);
       if(["starting","processing"].includes(prediction.status)) {
-        await supabaseAdmin.from("generation_jobs").update({run_after:new Date(Date.now()+15000).toISOString(),locked_at:null}).eq("id",job.job_id);
+        await getSupabaseAdmin().from("generation_jobs").update({run_after:new Date(Date.now()+15000).toISOString(),locked_at:null}).eq("id",job.job_id);
         outcomes.push({id:g.id,status:prediction.status}); continue;
       }
       if(prediction.status==="succeeded") {
@@ -33,28 +33,28 @@ export async function POST(req:Request) {
         if(typeof output!=="string") throw new Error("Unexpected AI output format");
         const path=`${g.user_id}/output/${g.id}.png`;
         await saveRemoteImage(output,path);
-        await supabaseAdmin.from("generations").update({status:"succeeded",output_storage_path:path,credits_charged:g.credits_reserved,completed_at:new Date().toISOString()}).eq("id",g.id);
+        await getSupabaseAdmin().from("generations").update({status:"succeeded",output_storage_path:path,credits_charged:g.credits_reserved,completed_at:new Date().toISOString()}).eq("id",g.id);
         await settleCredit(g.id,true);
-        await supabaseAdmin.from("generation_jobs").update({completed_at:new Date().toISOString(),locked_at:null}).eq("id",job.job_id);
+        await getSupabaseAdmin().from("generation_jobs").update({completed_at:new Date().toISOString(),locked_at:null}).eq("id",job.job_id);
         outcomes.push({id:g.id,status:"succeeded"}); continue;
       }
       if(["failed","canceled"].includes(prediction.status)) {
-        await supabaseAdmin.from("generations").update({status:"failed",error_code:"AI_GENERATION_FAILED",completed_at:new Date().toISOString()}).eq("id",g.id);
+        await getSupabaseAdmin().from("generations").update({status:"failed",error_code:"AI_GENERATION_FAILED",completed_at:new Date().toISOString()}).eq("id",g.id);
         await settleCredit(g.id,false);
-        await supabaseAdmin.from("generation_jobs").update({completed_at:new Date().toISOString(),locked_at:null,last_error:"Provider generation failed"}).eq("id",job.job_id);
+        await getSupabaseAdmin().from("generation_jobs").update({completed_at:new Date().toISOString(),locked_at:null,last_error:"Provider generation failed"}).eq("id",job.job_id);
         outcomes.push({id:g.id,status:"failed"}); continue;
       }
-      await supabaseAdmin.from("generation_jobs").update({run_after:new Date(Date.now()+30000).toISOString(),locked_at:null}).eq("id",job.job_id);
+      await getSupabaseAdmin().from("generation_jobs").update({run_after:new Date(Date.now()+30000).toISOString(),locked_at:null}).eq("id",job.job_id);
       outcomes.push({id:g.id,status:prediction.status});
     } catch(err) {
-      const attempts=(await supabaseAdmin.from("generation_jobs").select("attempts").eq("id",job.job_id).single()).data?.attempts||1;
+      const attempts=(await getSupabaseAdmin().from("generation_jobs").select("attempts").eq("id",job.job_id).single()).data?.attempts||1;
       const terminal=attempts>=4;
       if(terminal) {
-        await supabaseAdmin.from("generations").update({status:"failed",error_code:"WORKER_FAILED",completed_at:new Date().toISOString()}).eq("id",g.id);
+        await getSupabaseAdmin().from("generations").update({status:"failed",error_code:"WORKER_FAILED",completed_at:new Date().toISOString()}).eq("id",g.id);
         await settleCredit(g.id,false);
-        await supabaseAdmin.from("generation_jobs").update({completed_at:new Date().toISOString(),locked_at:null,last_error:String(err)}).eq("id",job.job_id);
+        await getSupabaseAdmin().from("generation_jobs").update({completed_at:new Date().toISOString(),locked_at:null,last_error:String(err)}).eq("id",job.job_id);
       } else {
-        await supabaseAdmin.from("generation_jobs").update({run_after:new Date(Date.now()+Math.min(attempts*30000,180000)).toISOString(),locked_at:null,last_error:String(err)}).eq("id",job.job_id);
+        await getSupabaseAdmin().from("generation_jobs").update({run_after:new Date(Date.now()+Math.min(attempts*30000,180000)).toISOString(),locked_at:null,last_error:String(err)}).eq("id",job.job_id);
       }
       outcomes.push({id:g.id,status:terminal?"failed":"retry_scheduled"});
     }

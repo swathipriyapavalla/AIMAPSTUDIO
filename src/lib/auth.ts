@@ -1,5 +1,5 @@
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
 export async function currentUser() {
   const supabase = await supabaseServer();
@@ -13,7 +13,7 @@ export async function requireUser() {
 }
 export async function requireAdmin() {
   const user = await requireUser();
-  const { data } = await supabaseAdmin.from("profiles").select("role").eq("id", user.id).single();
+  const { data } = await getSupabaseAdmin().from("profiles").select("role").eq("id", user.id).single();
   if (data?.role !== "admin") throw new Error("FORBIDDEN");
   return user;
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, authError } from "@/lib/auth";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { z } from "zod";
 
 const schema=z.object({planCode:z.enum(["starter","professional","studio"])});
@@ -18,9 +18,9 @@ export async function POST(req:Request){
   });
   const payload=await response.json();
   if(!response.ok) return NextResponse.json({error:"Could not create subscription",details:payload?.error?.description||"Payment provider error"},{status:502});
-  const {data:plan}=await supabaseAdmin.from("plans").select("id").eq("code",planCode).single();
+  const {data:plan}=await getSupabaseAdmin().from("plans").select("id").eq("code",planCode).single();
   if(!plan) return NextResponse.json({error:"Local plan is missing"},{status:500});
-  const {error}=await supabaseAdmin.from("subscriptions").insert({
+  const {error}=await getSupabaseAdmin().from("subscriptions").insert({
    user_id:user.id,plan_id:plan.id,provider:"razorpay",
    provider_subscription_id:payload.id,status:"trialing"
   });
