@@ -1,0 +1,3 @@
+import Link from "next/link";
+import { supabaseServer } from "@/lib/supabase/server";
+export default async function Projects(){const s=await supabaseServer();const {data}=await s.from("projects").select("*").order("created_at",{ascending:false});return <main className="content"><div className="eyebrow">LIBRARY</div><h1 className="h1">My projects</h1><div className="grid grid-3" style={{marginTop:20}}>{data?.map(p=><Link className="card" key={p.id} href={`/projects/${p.id}`}><span className="pill">{p.room_type}</span><h3>{p.title}</h3><p className="muted">{new Date(p.created_at).toLocaleDateString()}</p></Link>)}</div>{!data?.length&&<div className="card">No projects yet.</div>}</main>}

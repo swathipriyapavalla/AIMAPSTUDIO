@@ -1,0 +1,2 @@
+import { supabaseServer } from "@/lib/supabase/server";
+export default async function Account(){const s=await supabaseServer();const {data:{user}}=await s.auth.getUser();return <main className="content"><div className="eyebrow">SETTINGS</div><h1 className="h1">Account</h1><div className="card"><p><b>Email</b></p><p className="muted">{user?.email}</p><form action="/api/auth/logout" method="post"><button className="btn secondary">Sign out</button></form></div></main>}
