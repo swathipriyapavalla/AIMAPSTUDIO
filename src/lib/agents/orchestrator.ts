@@ -1,5 +1,6 @@
 
 import { run, type Agent, type AgentInputItem } from "@openai/agents";
+import { runMockInteriorDesignWorkflow } from "./mock-provider";
 import {
   roomAnalyst,
   designPlanner,
@@ -74,6 +75,10 @@ agent: Agent<any, any>,
 export async function runInteriorDesignWorkflow(
   input: InteriorWorkflowInput
 ): Promise<InteriorWorkflowOutput> {
+  if (process.env.AGENT_PROVIDER_MODE === "mock") {
+    return runMockInteriorDesignWorkflow(input);
+  }
+
   if (!process.env.OPENAI_API_KEY) {
     throw new Error("OPENAI_API_KEY_NOT_CONFIGURED");
   }
