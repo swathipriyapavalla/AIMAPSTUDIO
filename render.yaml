@@ -34,7 +34,11 @@ services:
       - key: N8N_AGENT_WEBHOOK_SECRET
         sync: false
       - key: AI_PROVIDER
-        value: replicate
+        value: mock
+      - key: AGENT_PROVIDER_MODE
+        value: mock
+      - key: IMAGE_GENERATION_MODE
+        value: mock
       - key: REPLICATE_API_TOKEN
         sync: false
       - key: REPLICATE_MODEL_VERSION
@@ -58,17 +62,4 @@ services:
       - key: RAZORPAY_PLAN_PROFESSIONAL
         sync: false
       - key: RAZORPAY_PLAN_STUDIO
-        sync: false
-
-  # - type: cron
-  #   name: web-grafix-ai-generation-queue
-  #   runtime: node
-  #   plan: starter
-  #   schedule: "*/1 * * * *"
-  #   buildCommand: npm install
-  #   startCommand: node scripts/process-queue.mjs
-  #   envVars:
-  #     - key: APP_URL
-  #       sync: false
-  #     - key: INTERNAL_JOB_SECRET
-  #       sync: false
+        sync: false;
