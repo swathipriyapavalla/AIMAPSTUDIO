@@ -4,7 +4,7 @@ services:
   - type: web
     name: web-grafix-ai-interior-studio
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -60,15 +60,15 @@ services:
       - key: RAZORPAY_PLAN_STUDIO
         sync: false
 
-  - type: cron
-    name: web-grafix-ai-generation-queue
-    runtime: node
-    plan: starter
-    schedule: "*/1 * * * *"
-    buildCommand: npm install
-    startCommand: node scripts/process-queue.mjs
-    envVars:
-      - key: APP_URL
-        sync: false
-      - key: INTERNAL_JOB_SECRET
-        sync: false
+  # - type: cron
+  #   name: web-grafix-ai-generation-queue
+  #   runtime: node
+  #   plan: starter
+  #   schedule: "*/1 * * * *"
+  #   buildCommand: npm install
+  #   startCommand: node scripts/process-queue.mjs
+  #   envVars:
+  #     - key: APP_URL
+  #       sync: false
+  #     - key: INTERNAL_JOB_SECRET
+  #       sync: false
