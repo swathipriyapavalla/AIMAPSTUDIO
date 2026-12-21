@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { signedSourceUrl, saveRemoteImage } from "@/lib/storage";
-import {
-  startReplicatePrediction,
-  getReplicatePrediction,
-  buildInteriorPrompt,
-} from "@/lib/ai/replicate";
+import { buildInteriorPrompt } from "@/lib/ai/replicate";
 import { settleCredit } from "@/lib/credits";
+import {
+  getImageProvider,
+} from "@/lib/image-providers";
+import type { ImageProviderMode } from "@/lib/image-providers/types";
 
 const BUCKET = "interior-private";
 
@@ -26,6 +26,7 @@ export async function POST(req: Request) {
     );
   }
 
+  const provider = getImageProvider(imageMode as ImageProviderMode);
   const admin = getSupabaseAdmin();
   const { data: jobs, error } = await admin.rpc("claim_generation_jobs", {
     p_limit: 5,
@@ -134,7 +135,7 @@ export async function POST(req: Request) {
           .eq("id", g.id);
 
         const imageUrl = await signedSourceUrl(g.source_storage_path);
-        const prediction = await startReplicatePrediction({
+        const prediction = await provider.submit({
           imageUrl,
           prompt: buildInteriorPrompt(
             g.room_type,
@@ -164,7 +165,7 @@ export async function POST(req: Request) {
         continue;
       }
 
-      const prediction = await getReplicatePrediction(g.provider_job_id);
+      const prediction = await provider.getResult(g.provider_job_id);
 
       if (["starting", "processing"].includes(prediction.status)) {
         await admin
