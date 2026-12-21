@@ -62,4 +62,4 @@ services:
       - key: RAZORPAY_PLAN_PROFESSIONAL
         sync: false
       - key: RAZORPAY_PLAN_STUDIO
-        sync: false;
+        sync: false
