@@ -21,6 +21,8 @@ export async function POST(req: Request) {
   try {
     const user = await requireUser();
     const input = requestSchema.parse(await req.json());
+    const providerMode =
+  process.env.AGENT_PROVIDER_MODE === "mock" ? "mock" : "openai";
     if (!input.sourcePath.startsWith(`${user.id}/source/`)) return NextResponse.json({ error: "Invalid source ownership" }, { status: 403 });
     const { data: project } = await getSupabaseAdmin().from("projects").select("id").eq("id", input.projectId).eq("user_id", user.id).maybeSingle();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
@@ -32,7 +34,12 @@ export async function POST(req: Request) {
     const { data: created, error: createError } = await getSupabaseAdmin().from("agent_runs").insert({
       user_id: user.id, project_id: input.projectId, generation_id: input.generationId || null,
       product_code: "interior_studio", workflow_code: "interior_design_v1", status: "running",
-      started_at: new Date().toISOString(), input: { brief: input.brief, roomType: input.roomType, style: input.style || null },
+      started_at: new Date().toISOString(), input: {
+  brief: input.brief,
+  roomType: input.roomType,
+  style: input.style || null,
+  providerMode,
+},
     }).select("id").single();
     if (createError || !created) throw createError || new Error("AGENT_RUN_CREATE_FAILED");
     runId = created.id;
@@ -59,7 +66,12 @@ export async function POST(req: Request) {
     const { error: finishError } = await getSupabaseAdmin().from("agent_runs").update({ status: "succeeded", output, completed_at: new Date().toISOString() }).eq("id", runId);
     if (finishError) throw finishError;
     await notifyN8n({ event: "agent_run.succeeded", runId, userId: user.id, projectId: input.projectId });
-    return NextResponse.json({ id: runId, status: "succeeded", output });
+    return NextResponse.json({
+  id: runId,
+  status: "succeeded",
+  providerMode,
+  output,
+});
   } catch (error) {
     if (runId) {
       await getSupabaseAdmin().from("agent_tasks").update({ status: "skipped", completed_at: new Date().toISOString() }).eq("run_id", runId).eq("status", "queued");
